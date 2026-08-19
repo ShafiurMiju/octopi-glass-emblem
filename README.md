@@ -110,6 +110,15 @@ z-fighting confetti. Keeping only paths above 15% of the largest one's area
 leaves the single true silhouette. Clean vector logos are unaffected — their
 parts are all large. Set it to `0` to keep everything.
 
+`circularise` is **on**. The photo the artwork was traced from has perspective
+and lens distortion, which left the mark measurably elliptical — **aspect
+1.1086**, 11% taller than wide, major axis at 89.7°. A shape with 8-fold
+rotational symmetry has an isotropic second moment, so that anisotropy is
+distortion rather than design: the covariance of the outline is measured, and
+the fitted ellipse is scaled back to a circle (area preserved, outline and
+holes together). It measures **1.0000** afterwards. Turn it off and the mark
+renders as the photograph saw it.
+
 `simplify` and `smooth` can decimate and even out a rough outline, but are
 **off**: this trace is already smooth at its own point spacing, so they only
 move the outline away from the logo. Verify with the fidelity tool below —
@@ -137,13 +146,19 @@ is instant — and overlays the **source outline in red** on the processed fill,
 printing the max and average deviation as a share of the emblem radius:
 
 ```
-/dev/shape-preview.html?svg=1&px=330&v=[[0,0,12]]        # current settings
-/dev/shape-preview.html?svg=1&v=[[0,0,4],[0.004,3,4]]    # compare processing
-/dev/shape-preview.html?svg=1&zoom=4&focus=0.5,0.4       # zoom into one region
+/dev/shape-preview.html?svg=1&px=330&v=[[0,0,12,1]]        # current settings
+/dev/shape-preview.html?svg=1&v=[[0,0,12,0],[0,0,12,1]]    # raw vs circularised
+/dev/shape-preview.html?svg=1&zoom=4&focus=0.5,0.4         # zoom into one region
 ```
 
-Each entry of `v` is `[simplify, smooth, curveSegments]`. `0.00%` deviation
-means the outline is the artwork.
+Each entry of `v` is `[simplify, smooth, curveSegments, circularise]`. It
+reports the fitted **aspect** (1.0000 = a true circle) and the deviation from
+the source. Note those pull in opposite directions: circularising is a
+deliberate correction, so it *should* read a few percent off the trace — here
+max 5.68%, avg 2.99%.
+
+The preview and the real geometry both call `shapesFromSVG(text, ratio, true)`,
+so the tool measures exactly the outline that gets extruded.
 
 ### Fallback: the parametric hook
 

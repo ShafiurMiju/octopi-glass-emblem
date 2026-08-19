@@ -65,7 +65,8 @@
         if (src) fail('Could not load a script', 'Failed to fetch <code>' + src + '</code>.');
       }, true);
 
-      // If nothing has booted by now, the import map almost certainly failed.
+      // js/main.js sets __octopiStarted the moment it executes, so reaching
+      // this means the module graph never loaded at all.
       setTimeout(function () {
         fail(
           'three.js did not load',

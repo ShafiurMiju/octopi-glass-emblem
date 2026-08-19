@@ -24,7 +24,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { EMBLEM } from '../js/config.js';
-    import { buildSpine, shapesFromSVG } from '../js/emblem.js';
+    import { buildSpine, shapesFromSVG, shapeMetrics } from '../js/emblem.js';
 
     const TAU = Math.PI * 2;
     const q = new URLSearchParams(location.search);
@@ -69,9 +69,10 @@
       const centre = box.getCenter(new THREE.Vector2());
       const radius = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
 
-      for (const [simplify, smooth, curveSegments] of variants) {
-        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments });
-        const shapes = shapesFromSVG(text, ratio, simplify > 0 || smooth > 0);
+      for (const [simplify, smooth, curveSegments, circularise] of variants) {
+        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments, circularise: !!circularise });
+        const shapes = shapesFromSVG(text, ratio, true);
+        const m = shapeMetrics(shapes, curveSegments);
         const pts = shapes.flatMap((s) => s.extractPoints(16).shape);
 
         // Nearest-point distance from every source vertex to the processed outline.
@@ -90,8 +91,9 @@
         const pct = (v) => ((v / radius) * 100).toFixed(2);
 
         const ctx = figure(
-          `sim ${simplify} · sm ${smooth} · cs ${curveSegments} · ${pts.length} pts<br>` +
-          `<b>max ${pct(max)}%</b> · avg ${pct(sum / sourcePts.length)}%`
+          `${circularise ? 'circularised' : 'raw trace'} · cs ${curveSegments} · ${pts.length} pts<br>` +
+          `<b>aspect ${m.aspect.toFixed(4)}</b> @ ${((m.angle * 180) / Math.PI).toFixed(1)}°<br>` +
+          `dev max ${pct(max)}% · avg ${pct(sum / sourcePts.length)}%`
         );
 
         const S = (px / (2.3 * radius)) * zoom;

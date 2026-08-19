@@ -250,14 +250,19 @@ class Experience {
 
 /* -------------------------------------------------------------- bootstrap */
 
+/* This module executing at all means the import map resolved and three.js
+   loaded, which is the only thing the watchdog in index.html can detect. Stand
+   it down here rather than after start(): scene setup can legitimately take
+   longer than its timeout on a slow GPU, and construction failures are caught
+   below anyway. */
+window.__octopiStarted = true;
+
 const canvas = document.getElementById('scene');
 
 try {
   window.experience = await new Experience(canvas).start();
-  window.__octopiStarted = true; // tells the boot watchdog in index.html to stand down
 } catch (error) {
   console.error(error);
-  window.__octopiStarted = true;
   const loader = document.getElementById('loader');
   loader.classList.remove('is-hidden');
   loader.innerHTML =

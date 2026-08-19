@@ -206,7 +206,7 @@ class RibbonSweep {
  * below — extruded with a bevel, which is exactly what a laser-cut acrylic
  * piece is. Fills become shapes; holes are honoured.
  */
-export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, refine = false) {
+export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, process = false) {
   const paths = new SVGLoader().parse(svgText).paths;
   let shapes = paths.flatMap((path) => SVGLoader.createShapes(path));
 
@@ -231,6 +231,21 @@ export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, r
       }
       shapes = kept;
     }
+  }
+
+  /* Processing runs here, not at the extruder, so dev/shape-preview.html
+     measures exactly the outline that gets built. */
+  if (process) {
+    const { simplify, smooth, circularise, curveSegments } = EMBLEM.svg;
+
+    if (simplify || smooth) {
+      const box = new THREE.Box2();
+      for (const shape of shapes) for (const p of shape.getPoints(24)) box.expandByPoint(p);
+      const size = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
+      shapes = shapes.map((shape) => refineShape(shape, size));
+    }
+
+    if (circularise) shapes = circulariseShapes(shapes, curveSegments);
   }
 
   return shapes;
@@ -278,7 +293,7 @@ function refineShape(shape, size) {
 }
 
 function geometryFromSVG(svgText) {
-  const shapes = shapesFromSVG(svgText);
+  const shapes = shapesFromSVG(svgText, EMBLEM.svg.minAreaRatio, true);
 
   // Normalise to the same footprint the parametric hook uses: outer radius 1,
   // centred on the origin. Measured before extruding so the bevel is not skewed.
@@ -298,7 +313,7 @@ function geometryFromSVG(svgText) {
 
   const geometry = mergeGeometries(
     shapes.map((shape) =>
-      new THREE.ExtrudeGeometry(refineShape(shape, radius), {
+      new THREE.ExtrudeGeometry(shape, {
         depth: depth - bevel * 2,
         bevelEnabled: true,
         bevelThickness: bevel,
@@ -324,6 +339,79 @@ function geometryFromSVG(svgText) {
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/**
+ * Second-moment metrics of an outline. A shape with 8-fold rotational symmetry
+ * has an isotropic covariance, so any anisotropy here is distortion from the
+ * photograph the artwork was traced from — not part of the logo.
+ */
+export function shapeMetrics(shapes, curveSegments = EMBLEM.svg.curveSegments) {
+  const outer = shapes.flatMap((shape) => shape.extractPoints(curveSegments).shape);
+
+  let cx = 0;
+  let cy = 0;
+  for (const p of outer) { cx += p.x; cy += p.y; }
+  cx /= outer.length;
+  cy /= outer.length;
+
+  let xx = 0;
+  let yy = 0;
+  let xy = 0;
+  for (const p of outer) {
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    xx += dx * dx; yy += dy * dy; xy += dx * dy;
+  }
+  xx /= outer.length; yy /= outer.length; xy /= outer.length;
+
+  const trace = xx + yy;
+  const spread = Math.sqrt(Math.max(0, (trace * trace) / 4 - (xx * yy - xy * xy)));
+  const major = trace / 2 + spread;
+  const minor = trace / 2 - spread;
+
+  return {
+    centre: new THREE.Vector2(cx, cy),
+    angle: 0.5 * Math.atan2(2 * xy, xx - yy),   // direction of the major axis
+    major,
+    minor,
+    aspect: Math.sqrt(major / Math.max(minor, 1e-12)),
+  };
+}
+
+/**
+ * Squash the fitted ellipse back to a circle: rotate into the axis frame,
+ * scale both axes to their geometric mean (area preserved), rotate back.
+ * Outline and holes move together, so the mark keeps its proportions and only
+ * the photographic distortion comes out.
+ */
+function circulariseShapes(shapes, curveSegments) {
+  const { centre, angle, major, minor } = shapeMetrics(shapes, curveSegments);
+  const mean = Math.sqrt(Math.sqrt(major * minor));
+  const sMajor = mean / Math.sqrt(major);
+  const sMinor = mean / Math.sqrt(minor);
+
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+
+  const fix = (points) =>
+    points.map((p) => {
+      const dx = p.x - centre.x;
+      const dy = p.y - centre.y;
+      const u = (dx * cos + dy * sin) * sMajor;
+      const v = (-dx * sin + dy * cos) * sMinor;
+      return new THREE.Vector2(
+        centre.x + u * cos - v * sin,
+        centre.y + u * sin + v * cos
+      );
+    });
+
+  return shapes.map((shape) => {
+    const { shape: outer, holes } = shape.extractPoints(curveSegments);
+    const fixed = new THREE.Shape(fix(outer));
+    fixed.holes = holes.map((hole) => new THREE.Path(fix(hole)));
+    return fixed;
+  });
 }
 
 /* ---------------------------------------------------------------- sampler */
