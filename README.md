@@ -208,6 +208,10 @@ Copy the winner's numbers into `EMBLEM.hook`.
   — parametric or imported.
 - The eight arms are merged into a single geometry so the transmission pass
   (an extra scene render) runs once, not eight times.
-- Particle budget scales with viewport area and pointer type; `#autoQuality`
-  steps the device pixel ratio down (never below 1×) if frame time slips.
+- Particle budget scales with viewport area and pointer type — 11,000 on a
+  full desktop window, down to ~5,000 on a small one. To thin the field
+  further, halve `PARTICLES.countDesktop` and scale `WAVE.cols` by the square
+  root of the same ratio, which keeps the lattice spacing square; `D` shows the
+  live count. `#autoQuality` steps the device pixel ratio down (never below
+  1×) if frame time slips.
 - `prefers-reduced-motion` slows the cycle and disables parallax.

@@ -30,7 +30,7 @@ export const CAMERA = {
 };
 
 export const WAVE = {
-  cols: 190,          // lattice columns (rows derive from the budget)
+  cols: 135,          // lattice columns (rows derive from the budget)
   depth: 22,          // world units along Z
   widthPadding: 1.55, // field width = visible width × this
   baseY: -1.18,
@@ -44,8 +44,11 @@ export const WAVE = {
 };
 
 export const PARTICLES = {
-  countDesktop: 22000,
-  countMobile: 9000,
+  /* Halve both to thin the field further. Keep WAVE.cols in step — scaling
+     it by √(count ratio) preserves the lattice's row/column spacing ratio,
+     which is what stops the dots reading as stripes rather than a grid. */
+  countDesktop: 11000,
+  countMobile: 5000,
   size: 7.6,          // px at 1× DPR, 10 world units away
   color: 0x9aa2ae,
   opacity: 0.9,
