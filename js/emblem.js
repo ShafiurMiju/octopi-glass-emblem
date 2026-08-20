@@ -210,6 +210,20 @@ export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, p
   const paths = new SVGLoader().parse(svgText).paths;
   let shapes = paths.flatMap((path) => SVGLoader.createShapes(path));
 
+  /* Clean vector artwork needs none of the trace clean-up below — and would be
+     damaged by it — so decide which kind of file this is up front. Auto-tracing
+     a photo produces a path per shading gradient, hundreds of them; artwork
+     drawn by hand has a handful. */
+  const traced =
+    EMBLEM.svg.mode === 'trace' ||
+    (EMBLEM.svg.mode === 'auto' && paths.length > EMBLEM.svg.tracePathCount);
+  shapesFromSVG.lastMode = traced ? 'trace' : 'vector';
+  console.info(
+    `[emblem] ${paths.length} path${paths.length === 1 ? '' : 's'} → treating as ` +
+    `${traced ? 'a photo trace (clean-up on)' : 'clean vector artwork (clean-up off)'}`
+  );
+  if (!traced) minAreaRatio = 0;
+
   if (!shapes.length) {
     throw new Error(
       'no fillable paths — outline any strokes before exporting ' +
@@ -235,7 +249,7 @@ export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, p
 
   /* Processing runs here, not at the extruder, so dev/shape-preview.html
      measures exactly the outline that gets built. */
-  if (process) {
+  if (process && traced) {
     const { simplify, smooth, circularise, curveSegments } = EMBLEM.svg;
 
     if (simplify || smooth) {
@@ -636,23 +650,26 @@ export class Emblem {
   static async load(envMap) {
     let geometry = null;
     let source = 'hooks';
+    let mode = '';
 
     try {
       const response = await fetch(EMBLEM.svg.url, { cache: 'no-cache' });
       if (response.ok) {
         geometry = geometryFromSVG(await response.text());
         source = 'svg';
+        mode = shapesFromSVG.lastMode;
       }
     } catch (error) {
       console.warn(`[emblem] ${EMBLEM.svg.url} unusable — falling back to the parametric hook.\n`, error);
       geometry = null;
     }
 
-    return new Emblem(envMap, geometry ?? geometryFromHooks(), source);
+    return new Emblem(envMap, geometry ?? geometryFromHooks(), source, mode);
   }
 
-  constructor(envMap, geometry, source = 'hooks') {
+  constructor(envMap, geometry, source = 'hooks', mode = '') {
     this.source = source;
+    this.mode = mode;
     this.sampler = new SurfaceSampler(geometry);
 
     this.material = new THREE.MeshPhysicalMaterial({

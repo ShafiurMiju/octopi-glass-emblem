@@ -99,7 +99,7 @@ class Experience {
     panel.innerHTML = `
       <div class="debug__row"><span>particles</span><b>${this.particles.count.toLocaleString()}</b></div>
       <div class="debug__row"><span>loop</span><b>${LOOP}s</b></div>
-      <div class="debug__row"><span>emblem</span><b>${this.emblem.source}</b></div>
+      <div class="debug__row"><span>emblem</span><b>${this.emblem.source}${this.emblem.mode ? ` · ${this.emblem.mode}` : ''}</b></div>
       <div class="debug__row"><span>aspect</span><b>${
         this.emblem.mesh.geometry.userData.aspect?.toFixed(4) ?? 'n/a'
       }</b></div>

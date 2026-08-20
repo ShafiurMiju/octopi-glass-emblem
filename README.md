@@ -141,11 +141,13 @@ back on the artwork's own edge.
 
 `thickness` and `bevelRatio` set the plate depth and edge radius.
 
-**If you have the original vector artwork, drop it in instead** — it will be
-cleaner than a trace at every zoom level. Requirements: filled paths, not
+**If you have the original vector artwork, drop it in instead** — it is cleaner
+than a trace at every zoom level, and `mode: 'auto'` detects it by path count
+and switches the whole clean-up off by itself. No config change needed; the
+debug panel shows `svg · vector` when it has. Requirements: filled paths, not
 strokes (outline strokes before exporting — a stroked path has no fill area to
-extrude), and `fill-rule="evenodd"` for holes. With clean artwork you can set
-`minAreaRatio: 0`, `simplify: 0` and `smooth: 0`.
+extrude), and `fill-rule="evenodd"` for holes. See
+[assets/README.md](assets/README.md).
 
 ### Checking fidelity
 

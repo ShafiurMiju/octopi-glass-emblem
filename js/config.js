@@ -78,6 +78,12 @@ export const EMBLEM = {
    */
   svg: {
     url: 'assets/logo.svg',
+
+    /* 'auto' tells a photo trace from clean vector artwork by path count and
+       applies the clean-up below only to the former, so dropping in a real
+       logo file needs no config change. Force with 'trace' or 'vector'. */
+    mode: 'auto',
+    tracePathCount: 24,
     /* Drop paths smaller than this share of the largest one. Auto-traced
        artwork carries hundreds of tiny shading paths; clean vector logos are
        unaffected. Set to 0 to keep every path. */
