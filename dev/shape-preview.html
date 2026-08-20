@@ -24,7 +24,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { EMBLEM } from '../js/config.js';
-    import { buildSpine, shapesFromSVG, shapeMetrics } from '../js/emblem.js';
+    import { buildSpine, shapesFromSVG, shapeMetrics, envelopeMetrics } from '../js/emblem.js';
 
     const TAU = Math.PI * 2;
     const q = new URLSearchParams(location.search);
@@ -69,11 +69,12 @@
       const centre = box.getCenter(new THREE.Vector2());
       const radius = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
 
-      for (const [simplify, smooth, curveSegments, circularise] of variants) {
-        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments,
+      for (const [simplify, smooth, curveSegments, circularise, regularise = 0] of variants) {
+        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments, unproject: regularise,
           circularise: circularise >= 1, symmetry: circularise === 8 ? 8 : 0 });
         const shapes = shapesFromSVG(text, ratio, true);
         const m = shapeMetrics(shapes, curveSegments);
+        const e = envelopeMetrics(shapes, 8, curveSegments);
         const pts = shapes.flatMap((s) => s.extractPoints(16).shape);
 
         // Nearest-point distance from every source vertex to the processed outline.
@@ -92,9 +93,14 @@
         const pct = (v) => ((v / radius) * 100).toFixed(2);
 
         const ctx = figure(
-          `${circularise === 8 ? '8-fold symmetric' : circularise ? 'circularised' : 'raw trace'} · ${pts.length} pts<br>` +
-          `<b>aspect ${m.aspect.toFixed(4)}</b> @ ${((m.angle * 180) / Math.PI).toFixed(1)}°<br>` +
-          `dev max ${pct(max)}% · avg ${pct(sum / sourcePts.length)}%`
+          `${[circularise === 8 && 'symmetric', circularise === 1 && 'circularised',
+              regularise > 1 && 'unprojected'].filter(Boolean).join(' + ') || 'raw trace'}<br>` +
+          `aspect ${m.aspect.toFixed(4)}<br>` +
+          `<b>tip spread ${(e.spread * 100).toFixed(2)}%</b><br>` +
+          `<b>tip angle ${e.angleRms.toFixed(2)}°</b><br>` +
+          `dev avg ${pct(sum / sourcePts.length)}%<br>` +
+          `r: ${e.tips.map((t) => (t.r / e.mean).toFixed(3)).join(' ')}<br>` +
+          `a: ${e.tips.map((t) => ((t.a * 180) / Math.PI).toFixed(0)).join(' ')}`
         );
 
         const S = (px / (2.3 * radius)) * zoom;

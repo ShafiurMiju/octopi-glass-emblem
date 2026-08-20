@@ -103,6 +103,14 @@ class Experience {
       <div class="debug__row"><span>aspect</span><b>${
         this.emblem.mesh.geometry.userData.aspect?.toFixed(4) ?? 'n/a'
       }</b></div>
+      <div class="debug__row"><span>tip spread</span><b>${
+        this.emblem.mesh.geometry.userData.spread != null
+          ? `${(this.emblem.mesh.geometry.userData.spread * 100).toFixed(2)}%`
+          : 'n/a'
+      }</b></div>
+      <div class="debug__row"><span>tip angle</span><b>${
+        this.emblem.mesh.geometry.userData.angleRms?.toFixed(2) ?? 'n/a'
+      }°</b></div>
       <div class="debug__row"><span>emblem tris</span><b>${(
         this.emblem.mesh.geometry.index
           ? this.emblem.mesh.geometry.index.count / 3

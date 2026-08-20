@@ -97,19 +97,21 @@ export const EMBLEM = {
     simplify: 0,        // drop contour points closer than this × the radius
     smooth: 0,          // closed-contour smoothing passes
 
-    /* The artwork was traced from a photo, so perspective leaves the mark
-       elliptical — measured at aspect 1.109, 11% taller than wide. A shape
-       with 8-fold rotational symmetry has an isotropic second moment, so that
-       anisotropy is distortion rather than design: fit the ellipse and scale
-       it back to a circle. Measures 1.000 afterwards. */
-    circularise: true,
-
-    /* Stronger: rebuild every contour with exact n-fold rotational symmetry.
-       Off — on this trace the averaging cuts corners, thinning the arms and
-       shallowing the notches, because photographic distortion breaks the
-       arc-length correspondence the folds are matched by. Kept for artwork
-       clean enough that the folds line up. */
-    symmetry: 0,
+    /* Corrections for the photo trace, all OFF.
+     *
+     * The trace carries a real projective distortion — one side of the mark is
+     * 24% larger than the other, tip spacing runs 42°-53° instead of 45° — and
+     * six measured attempts to invert it (uniform scale, radial warp, n-fold
+     * symmetry averaging, and an iterated homography fit to the petal tips)
+     * all failed to converge. They are kept because they are correct in
+     * principle and work on cleaner input, but on this file every one of them
+     * left the mark further from the logo than the plain trace does.
+     *
+     * Real vector artwork makes all of this unnecessary. See assets/README.md.
+     */
+    circularise: false,   // fit the outline's ellipse, scale it back to a circle
+    symmetry: 0,          // n-fold symmetry by averaging folds along arc length
+    unproject: 0,         // homography putting the n tips on one circle
   },
 
   /** Fallback: flat acrylic ribbon swept along the parametric spine. */

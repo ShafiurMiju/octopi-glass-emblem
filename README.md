@@ -110,27 +110,23 @@ z-fighting confetti. Keeping only paths above 15% of the largest one's area
 leaves the single true silhouette. Clean vector logos are unaffected — their
 parts are all large. Set it to `0` to keep everything.
 
-`circularise` is **on**. The photo the artwork was traced from has perspective
-and lens distortion, which left the mark measurably elliptical — **aspect
-1.1086**, 11% taller than wide, major axis at 89.7°. A shape with 8-fold
-rotational symmetry has an isotropic second moment, so that anisotropy is
-distortion rather than design: the covariance of the outline is measured, and
-the fitted ellipse is scaled back to a circle (area preserved, outline and
-holes together). It measures **1.0000** afterwards — the debug panel (`D`)
-shows the live figure, so you can see the correction is applied rather than
-merely configured. Turn it off and the mark renders as the photograph saw it.
+**The trace is projectively distorted and the corrections are off.** Measured
+on the outline: one side of the mark is **24% larger** than the opposite side
+(tip radii 1.089 1.099 1.041 0.922 0.857 0.908 1.013 1.070, normalised to their
+mean) and the tips sit **42°–53°** apart instead of a constant 45°. That is the
+signature of photographing a flat object off-axis, and it is what reads as "not
+a circle".
 
-`symmetry` goes further: rebuild every contour with exact n-fold rotational
-symmetry by matching the folds along arc length and averaging them. It is
-**off**. Photographic distortion does not preserve arc length, so the
-counterparts drift and the averaging cuts corners — arms thin out, notches
-shallow, ~15% deviation from the source. Worth enabling only for artwork clean
-enough that the folds already line up.
+Six corrections were tried and measured — a uniform scale to isotropic second
+moment, a radial warp onto the tip circle, n-fold symmetry by averaging folds
+along arc length, and an iterated homography fit to the tips. Every one is
+sound in principle and works on cleaner input; on this file each left the mark
+further from the logo than the plain trace. They ship **disabled** (see
+`EMBLEM.svg`), and the debug panel reports the live figures so the state is
+never in doubt.
 
-`simplify` and `smooth` can decimate and even out a rough outline, but are
-**off**: this trace is already smooth at its own point spacing, so they only
-move the outline away from the logo. Verify with the fidelity tool below —
-it measures the deviation between the processed outline and the source.
+Real vector artwork removes the problem rather than compensating for it, and
+`mode: 'auto'` switches all of this off by itself when it sees one.
 
 `thickness` and `bevelRatio` set the plate depth and edge radius, and
 `bevelOffset: -bevelSize` in [emblem.js](js/emblem.js) is what keeps the

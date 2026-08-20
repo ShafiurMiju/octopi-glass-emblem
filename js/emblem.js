@@ -264,6 +264,13 @@ export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, p
        affine correction cannot reach. */
     if (circularise) shapes = circulariseShapes(shapes, curveSegments);
 
+    /* Undo the photograph's perspective. This is the part the eye reads as
+       "round", and it subsumes circularising — a homography covers the affine
+       stretch too. */
+    if (EMBLEM.svg.unproject > 1) {
+      shapes = unprojectShapes(shapes, EMBLEM.svg.unproject, curveSegments);
+    }
+
     /* Run after circularising: with the global stretch already gone, the
        arc-length counterparts line up better and the averaging blurs less. */
     if (EMBLEM.svg.symmetry > 1) shapes = symmetriseShapes(shapes, EMBLEM.svg.symmetry);
@@ -357,6 +364,9 @@ function geometryFromSVG(svgText) {
   /* Stash what the outline actually measures, so the debug panel can show
      whether the corrections above are live rather than merely configured. */
   geometry.userData.aspect = shapeMetrics(shapes, curveSegments).aspect;
+  const envelope = envelopeMetrics(shapes, EMBLEM.arms, curveSegments);
+  geometry.userData.spread = envelope.spread;
+  geometry.userData.angleRms = envelope.angleRms;
 
   geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI));
   geometry.translate(-centre.x, centre.y, depth / 2);
@@ -527,6 +537,238 @@ export function shapeMetrics(shapes, curveSegments = EMBLEM.svg.curveSegments) {
     minor,
     aspect: Math.sqrt(major / Math.max(minor, 1e-12)),
   };
+}
+
+/** Farthest outline point in each of `bins` angular bins, gaps filled. */
+function radialBins(points, centre, bins) {
+  const r = new Float64Array(bins).fill(-1);
+
+  for (const p of points) {
+    const dx = p.x - centre.x;
+    const dy = p.y - centre.y;
+    let a = Math.atan2(dy, dx);
+    if (a < 0) a += TAU;
+    const i = Math.min(bins - 1, Math.floor((a / TAU) * bins));
+    const rad = Math.hypot(dx, dy);
+    if (rad > r[i]) r[i] = rad;
+  }
+
+  for (let i = 0; i < bins; i++) {
+    if (r[i] >= 0) continue;
+    for (let step = 1; step < bins; step++) {
+      const a = r[(i - step + bins) % bins];
+      const b = r[(i + step) % bins];
+      if (a >= 0 || b >= 0) { r[i] = Math.max(a, b); break; }
+    }
+  }
+  return r;
+}
+
+/**
+ * Locate the n petal tips.
+ *
+ * The sectors have to be aligned to the petals, not to absolute zero, or a
+ * petal straddling a boundary yields a boundary point instead of its tip —
+ * which then corrupts every measurement built on it. The nth Fourier harmonic
+ * of r(θ) gives the alignment directly: its phase is where the petals sit.
+ */
+function findTips(points, centre, folds, bins = 1440) {
+  const r = radialBins(points, centre, bins);
+
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < bins; i++) {
+    const a = (i / bins) * TAU;
+    re += r[i] * Math.cos(folds * a);
+    im += r[i] * Math.sin(folds * a);
+  }
+  const phase = Math.atan2(im, re) / folds;
+
+  const half = bins / folds / 2;
+  return Array.from({ length: folds }, (_, k) => {
+    const centreBin = ((phase + (k * TAU) / folds) / TAU) * bins;
+    let best = { r: -1, a: 0 };
+    for (let d = -half; d <= half; d++) {
+      const i = (Math.round(centreBin + d) % bins + bins) % bins;
+      if (r[i] > best.r) best = { r: r[i], a: (i / bins) * TAU };
+    }
+    return best;
+  });
+}
+
+/**
+ * How far the outline is from being rotationally regular: the spread of the
+ * tip radii, and how far the tips sit from even angular spacing. `aspect`
+ * only measures the second moment, which a visibly lopsided mark can still
+ * pass — this is the figure that matches what the eye picks up.
+ */
+export function envelopeMetrics(shapes, folds = 8, curveSegments = EMBLEM.svg.curveSegments) {
+  const { centre } = shapeMetrics(shapes, curveSegments);
+  const outer = shapes[0].extractPoints(curveSegments).shape;
+  const tips = findTips(outer, centre, folds);
+
+  const radii = tips.map((t) => t.r);
+  const mean = radii.reduce((a, b) => a + b, 0) / folds;
+  const spread = (Math.max(...radii) - Math.min(...radii)) / mean;
+
+  // Phase that best fits even spacing, then the residual angular error.
+  let sx = 0;
+  let sy = 0;
+  tips.forEach((t, k) => {
+    const off = t.a - (k * TAU) / folds;
+    sx += Math.cos(off);
+    sy += Math.sin(off);
+  });
+  const phase = Math.atan2(sy, sx);
+
+  let angleError = 0;
+  tips.forEach((t, k) => {
+    let d = t.a - (phase + (k * TAU) / folds);
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    angleError += d * d;
+  });
+
+  return {
+    centre,
+    tips,
+    mean,
+    spread,                                                 // 0 = tips on one circle
+    angleRms: Math.sqrt(angleError / folds) * (180 / Math.PI), // degrees
+    phase,
+  };
+}
+
+/** Gauss-Jordan solve of a small dense system, in place. Returns null if singular. */
+function solve(A, b, n) {
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(A[row][col]) > Math.abs(A[pivot][col])) pivot = row;
+    }
+    if (Math.abs(A[pivot][col]) < 1e-12) return null;
+    [A[col], A[pivot]] = [A[pivot], A[col]];
+    [b[col], b[pivot]] = [b[pivot], b[col]];
+
+    const d = A[col][col];
+    for (let k = col; k < n; k++) A[col][k] /= d;
+    b[col] /= d;
+
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const f = A[row][col];
+      if (!f) continue;
+      for (let k = col; k < n; k++) A[row][k] -= f * A[col][k];
+      b[row] -= f * b[col];
+    }
+  }
+  return b;
+}
+
+/**
+ * Fit the homography taking `from` onto `to` (≥ 4 correspondences), by DLT
+ * with normal equations. Coordinates are expected pre-normalised to ~unit
+ * scale about the origin, which is what keeps the system well conditioned.
+ */
+function fitHomography(from, to) {
+  const rows = [];
+  const rhs = [];
+
+  for (let i = 0; i < from.length; i++) {
+    const { x, y } = from[i];
+    const { x: X, y: Y } = to[i];
+    rows.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); rhs.push(X);
+    rows.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); rhs.push(Y);
+  }
+
+  // Normal equations: (AᵀA) h = Aᵀb — 8×8, well within a plain solver.
+  const n = 8;
+  const A = Array.from({ length: n }, () => new Array(n).fill(0));
+  const b = new Array(n).fill(0);
+  for (let r = 0; r < rows.length; r++) {
+    for (let i = 0; i < n; i++) {
+      b[i] += rows[r][i] * rhs[r];
+      for (let j = 0; j < n; j++) A[i][j] += rows[r][i] * rows[r][j];
+    }
+  }
+
+  const h = solve(A, b, n);
+  return h && [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+}
+
+/**
+ * Undo the perspective in the trace.
+ *
+ * The artwork was photographed off-axis, so the mark carries a projective
+ * distortion: one side is larger than the other and the tip spacing runs
+ * 42°–53° instead of a constant 45°. Neither a uniform scale nor a radial
+ * warp can invert that — only a homography can, and the n tips over-determine
+ * its 8 degrees of freedom. Fit the transform that puts them on one circle at
+ * exact 1/n spacing, then apply it to every point.
+ */
+function unprojectOnce(shapes, folds, curveSegments) {
+  const { centre, tips, mean, phase } = envelopeMetrics(shapes, folds, curveSegments);
+
+  // Work in units of the mean radius about the centre, for conditioning.
+  const toLocal = (p) => ({ x: (p.x - centre.x) / mean, y: (p.y - centre.y) / mean });
+
+  const from = tips.map((t) => ({
+    x: (Math.cos(t.a) * t.r) / mean,
+    y: (Math.sin(t.a) * t.r) / mean,
+  }));
+  const to = tips.map((_, k) => ({
+    x: Math.cos(phase + (k * TAU) / folds),
+    y: Math.sin(phase + (k * TAU) / folds),
+  }));
+
+  const H = fitHomography(from, to);
+  if (!H) {
+    console.warn('[emblem] perspective fit was singular — leaving the outline as traced');
+    return shapes;
+  }
+
+  const apply = (points) =>
+    points.map((p) => {
+      const { x, y } = toLocal(p);
+      const w = H[6] * x + H[7] * y + H[8];
+      return new THREE.Vector2(
+        centre.x + ((H[0] * x + H[1] * y + H[2]) / w) * mean,
+        centre.y + ((H[3] * x + H[4] * y + H[5]) / w) * mean
+      );
+    });
+
+  return shapes.map((shape) => {
+    const { shape: outer, holes } = shape.extractPoints(curveSegments);
+    const fixed = new THREE.Shape(apply(outer));
+    fixed.holes = holes.map((hole) => new THREE.Path(apply(hole)));
+    return fixed;
+  });
+}
+
+/**
+ * One pass is not enough: the fit places the tips on a circle about the
+ * outline's centroid, but a homography does not preserve centroids, so the
+ * next measurement is taken about a slightly shifted centre and the tips no
+ * longer look equidistant. Iterating converges on the fixed point where the
+ * two agree.
+ */
+function unprojectShapes(shapes, folds, curveSegments, passes = 8, tolerance = 0.002) {
+  let current = shapes;
+  const trail = [];
+
+  for (let i = 0; i < passes; i++) {
+    const { spread } = envelopeMetrics(current, folds, curveSegments);
+    trail.push(`${(spread * 100).toFixed(2)}%`);
+    if (spread < tolerance) break;
+    current = unprojectOnce(current, folds, curveSegments);
+  }
+
+  const { spread, angleRms } = envelopeMetrics(current, folds, curveSegments);
+  console.info(
+    `[emblem] perspective removed over ${trail.length} pass(es): ` +
+    `tip spread ${trail.join(' → ')} → ${(spread * 100).toFixed(2)}%, ` +
+    `tip angle ${angleRms.toFixed(2)}°`
+  );
+  return current;
 }
 
 /**
