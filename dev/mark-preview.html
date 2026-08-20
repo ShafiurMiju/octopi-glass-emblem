@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mark contours</title>
+<style>body{margin:0;background:#fff;font:11px/1.5 ui-monospace,Menlo,monospace;color:#8a919e}
+.wrap{display:flex;gap:10px;padding:10px}figure{margin:0;text-align:center}b{color:#2b3140}</style>
+</head><body><div class="wrap" id="w"></div>
+<script type="module">
+import { MARK_OUTER, MARK_HOLES } from '../js/mark.js';
+const q = new URLSearchParams(location.search);
+const px = Number(q.get('px')) || 340;
+const pts = a => { const o=[]; for(let i=0;i<a.length;i+=2) o.push([a[i],a[i+1]]); return o; };
+const outer = pts(MARK_OUTER), holes = MARK_HOLES.map(pts);
+
+const panel = (caption, draw) => {
+  const fig = document.createElement('figure');
+  const cv = document.createElement('canvas'); cv.width = cv.height = px;
+  const cap = document.createElement('figcaption'); cap.innerHTML = caption;
+  fig.append(cv, cap); document.getElementById('w').appendChild(fig);
+  const ctx = cv.getContext('2d');
+  const S = px / 2.25;
+  ctx.translate(px/2, px/2); ctx.scale(S, -S);
+  draw(ctx);
+};
+const trace = (ctx, loop) => { loop.forEach((p,i) => i ? ctx.lineTo(p[0],p[1]) : ctx.moveTo(p[0],p[1])); ctx.closePath(); };
+
+panel('filled mark (even-odd)', ctx => {
+  ctx.beginPath(); trace(ctx, outer); holes.forEach(h => trace(ctx, h));
+  ctx.fillStyle = '#c9d0da'; ctx.fill('evenodd');
+});
+panel('contours + unit circle', ctx => {
+  ctx.lineWidth = 1.6/(px/2.25);
+  ctx.strokeStyle = '#d6263a'; ctx.beginPath(); ctx.arc(0,0,1,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle = '#2b3140'; ctx.beginPath(); trace(ctx, outer); ctx.stroke();
+  ctx.strokeStyle = '#5b78d6'; holes.forEach(h => { ctx.beginPath(); trace(ctx, h); ctx.stroke(); });
+});
+panel('8 sector boundaries', ctx => {
+  ctx.beginPath(); trace(ctx, outer); holes.forEach(h => trace(ctx, h));
+  ctx.fillStyle = '#e6e9ee'; ctx.fill('evenodd');
+  ctx.lineWidth = 0.8/(px/2.25); ctx.strokeStyle = 'rgba(214,38,58,.55)';
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI/4;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(Math.cos(a)*1.05, Math.sin(a)*1.05); ctx.stroke();
+  }
+});
+document.title = 'ready';
+</script></body></html>

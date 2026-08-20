@@ -71,23 +71,25 @@ export function createStudioEnvironment(renderer) {
 export function createLights() {
   const group = new THREE.Group();
 
-  const key = new THREE.DirectionalLight(0xffffff, 2.1);
-  key.position.set(4.5, 6.5, 6);
+  /* A modest rig. The glass reads mostly off the environment map; strong
+     directionals just blow out the clearcoat and flatten the edges. */
+  const ambient = new THREE.AmbientLight(0xffffff, 0.40);
 
-  const rim = new THREE.DirectionalLight(0xd8e6ff, 1.5);
-  rim.position.set(-5, 2.5, -4.5);
+  const key = new THREE.DirectionalLight(0xffffff, 0.75);
+  key.position.set(2.6, 4.2, 4.0);
 
-  const fill = new THREE.HemisphereLight(0xffffff, 0xe6e9ef, 0.55);
+  const rim = new THREE.DirectionalLight(0xdfe6ff, 0.5);
+  rim.position.set(-3.4, 1.6, -2.6);
 
-  group.add(key, rim, fill);
+  group.add(ambient, key, rim);
   return group;
 }
 
 /**
- * Soft radial "contact shadow" drawn into a canvas texture — a cheap stand-in
- * for ambient occlusion that costs one transparent quad instead of an SSAO pass.
+ * A painted contact shadow. Cheap, and a real shadow map would be wrong
+ * anyway — there is no floor here, just the suggestion of one.
  */
-export function createContactShadow({ radius = 3.6, y = -2.35 } = {}) {
+export function createContactShadow({ radius = 2.2, y = -1.62 } = {}) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -116,6 +118,8 @@ export function createContactShadow({ radius = 3.6, y = -2.35 } = {}) {
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = y;
+  // Squashed along Z: seen from a low camera a round pool reads as an ellipse.
+  mesh.scale.set(1, 0.7, 1);
   mesh.renderOrder = -1;
   return mesh;
 }

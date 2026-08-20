@@ -9,160 +9,144 @@ export const TAU = Math.PI * 2;
 export const LOOP = 16;
 
 /**
- * Normalised timeline (0..1 of LOOP). Overlaps are intentional — the glass
- * fades in while the last dots are still landing, and out before they leave.
+ * Timeline, as fractions of LOOP.
+ *
+ * These are the reference clip's cue points measured frame-by-frame (dark-pixel
+ * count, blob count, largest-blob size over 480 frames) and divided by 16 s:
+ *
+ *   gather   0.93 s ▸ 3.30 s     dots leave the wave and build the mark
+ *   reveal   3.30 s ▸ 3.75 s     dots hand over to solid glass
+ *   conceal 12.63 s ▸ 13.10 s    glass hands back to dots
+ *   dissolve 12.90 s ▸ 15.03 s   dots return to the wave
+ *
+ * The overlaps are deliberate: the glass is already fading up while the last
+ * dots land, and starts fading out before they leave.
  */
 export const TIMELINE = {
-  gather:   [0.22, 0.45], // wave ▸ vortex ▸ emblem shell
-  reveal:   [0.40, 0.52], // glass materialises
-  conceal:  [0.64, 0.74], // glass fades back out
-  dissolve: [0.66, 0.94], // emblem shell ▸ vortex ▸ wave
+  gather:   [0.93 / 16, 3.30 / 16],
+  reveal:   [3.30 / 16, 3.75 / 16],
+  conceal:  [12.63 / 16, 13.10 / 16],
+  dissolve: [12.90 / 16, 15.03 / 16],
+  /** Spin window — the mark is invisible outside it, so it can ease freely. */
+  spin:     [3.30 / 16, 12.63 / 16],
 };
 
 export const CAMERA = {
-  fov: 38,
+  fov: 34,
   near: 0.1,
   far: 120,
-  position: [0, 1.62, 12.4],
-  target: [0, 0.02, 0],
-  parallax: 0.55,   // world units of pointer-driven sway
+  position: [0, 0.32, 6.4],
+  target: [0, 0, 0],
+  parallax: 0.30,   // world units of pointer-driven sway
   damping: 0.045,
 };
 
 export const WAVE = {
-  cols: 135,          // lattice columns (rows derive from the budget)
-  depth: 22,          // world units along Z
-  widthPadding: 1.55, // field width = visible width × this
-  baseY: -1.18,
-  amplitude: 0.68,
-  /** Spatial frequencies for the three summed sine bands. */
-  freq: [0.42, 0.55, 0.27],
-  /** Temporal harmonics (integers ⇒ perfectly periodic over LOOP). */
-  harmonics: [3, 2, 1],
-  /** Horizontal drift measured in whole grid columns per LOOP (integer!). */
-  driftColumns: 62,
+  /* Lattice. The field is a plain grid in X/Z — the motion lives entirely in
+     the sine phases, so there is no drift to keep in step with the columns. */
+  cols: 300,
+  rows: 110,
+  width: 26,          // world units along X
+  from: -16,          // near/far Z extent
+  to: 4,
+  baseY: -1.15,
+
+  /* Three summed bands: [amplitude, xFreq, zFreq, temporal harmonic].
+     Harmonics are whole multiples of TAU/LOOP, so the field is periodic over
+     the cycle and the loop cuts with no seam. */
+  bands: [
+    [0.62, 0.34, 0.30, 1],
+    [0.30, 0.72, 0.34, 2],
+    [0.16, 0.00, 0.85, 1],
+  ],
+
+  /* Halftone shading: crests read dark, troughs fade out, and the field falls
+     away at the horizon and the side edges. */
+  shade: [-0.85, 0.75],
+  fadeZ: [-16, -9, 3.6, 0.4],
+  fadeX: [12.5, 7.0],
 };
 
 export const PARTICLES = {
-  /* Halve both to thin the field further. Keep WAVE.cols in step — scaling
-     it by √(count ratio) preserves the lattice's row/column spacing ratio,
-     which is what stops the dots reading as stripes rather than a grid. */
-  countDesktop: 11000,
-  countMobile: 5000,
-  size: 7.6,          // px at 1× DPR, 10 world units away
-  color: 0x9aa2ae,
-  opacity: 0.9,
-  stagger: 0.70,      // spread of per-particle departure times
-  spins: 1.15,        // base revolutions taken through the vortex
-  throat: 0.55,       // world radius of the vortex eye at mid-morph
-  lift: 1.35,         // how high the outer dots arc over the eye
+  /* The lattice is 300 × 110. That sounds like a lot, but the shading below
+     fades most of it: only dots inside roughly x ±7 and z −9…0.4 read at full
+     strength, so about a quarter are visible at any moment and the rest just
+     carry the halftone gradient. Thin it by lowering WAVE.cols and WAVE.rows
+     together — dropping the count alone strips rows and turns dots to stripes. */
+  countDesktop: 33000,   // WAVE.cols × WAVE.rows
+  countMobile: 13680,
+  size: 3.1,          // px at 1× DPR, scaled by distance
+  sizeMobile: 2.5,
+  color: 0x71767f,
+
+  /** Share of the field that builds the mark; the rest stays in the wave. */
+  membership: 0.58,
+  /** Dots nearest the vortex eye leave first — this spreads the departures. */
+  delayRadius: 0.34,
+  delayRandom: 0.22,
+  /** Radians of spiral a dot takes on its way in, and how far out it starts. */
+  swirl: 2.6,
+  bloom: 0.55,
 };
 
 export const EMBLEM = {
   arms: 8,
-  scale: 2.55,
-  tilt: -0.10,        // fixed X tilt of the whole assembly
+  scale: 1.80,        // outer radius 1 ⇒ the mark spans ~92% of the frame
+  tilt: 0.05,         // fixed X tilt, just enough to read as a solid slab
 
   /**
-   * 'z' spins the emblem in its own plane, like a wheel on a fixed hub — it
-   * always faces the camera. 'y' turns it about the vertical axis instead, so
-   * it passes through edge-on each half turn.
+   * Revolutions across the spin window. Need not be a whole number: the mark
+   * is invisible outside TIMELINE.spin, so the loop still cuts cleanly — and
+   * the dots carry the same angle, but only while they are gathered.
    */
-  spinAxis: 'z',
-  /* Revolutions per cycle. Whole numbers only, or the loop seams. The sign is
-     the direction: negative turns clockwise (the top edge travels right),
-     positive turns anticlockwise. */
-  turnsPerLoop: -2,
-  faceAt: 0.585,      // 'y' axis only: progress at which the emblem faces the camera
+  spinTurns: 1.15,
+
+  depth: 0.24,        // slab thickness, in emblem units (outer radius = 1)
+  bevel: {
+    thickness: 0.055,
+    size: 0.042,
+    /* Negative, so the bevel's widest point sits on the outline rather than
+       outside it. Without this every arm grows `size` fatter on each side and
+       every gap narrows by the same amount. */
+    offset: -0.042,
+    segments: 6,
+  },
+  scalePop: 0.045,    // scale runs 0.955 → 1 as the glass materialises
 
   /**
-   * Real artwork wins over the parametric hook below. Drop the logo here and
-   * it is extruded with a bevel — a laser-cut acrylic piece, exactly.
+   * The mark ships as contours in js/mark.js — 8-fold symmetric by
+   * construction. Real vector artwork can still override it: drop a file here
+   * and set `prefer: 'svg'`. It needs filled paths, not strokes.
    */
   svg: {
     url: 'assets/logo.svg',
-
-    /* 'auto' tells a photo trace from clean vector artwork by path count and
-       applies the clean-up below only to the former, so dropping in a real
-       logo file needs no config change. Force with 'trace' or 'vector'. */
-    mode: 'auto',
-    tracePathCount: 24,
-    /* Drop paths smaller than this share of the largest one. Auto-traced
-       artwork carries hundreds of tiny shading paths; clean vector logos are
-       unaffected. Set to 0 to keep every path. */
-    minAreaRatio: 0.15,
-    thickness: 0.075,   // extruded depth, in emblem units (outer radius = 1)
-    bevelRatio: 0.28,   // share of the depth given to the rounded edge
-    curveSegments: 12,  // curve subdivision when sampling the artwork
-    /* Optional clean-up for rough artwork, off by default: this trace is
-       already smooth at its own point spacing, so smoothing only moves the
-       outline away from the logo. Raise only if an outline looks jagged. */
-    simplify: 0,        // drop contour points closer than this × the radius
-    smooth: 0,          // closed-contour smoothing passes
-
-    /* Corrections for the photo trace, all OFF.
-     *
-     * The trace carries a real projective distortion — one side of the mark is
-     * 24% larger than the other, tip spacing runs 42°-53° instead of 45° — and
-     * six measured attempts to invert it (uniform scale, radial warp, n-fold
-     * symmetry averaging, and an iterated homography fit to the petal tips)
-     * all failed to converge. They are kept because they are correct in
-     * principle and work on cleaner input, but on this file every one of them
-     * left the mark further from the logo than the plain trace does.
-     *
-     * Real vector artwork makes all of this unnecessary. See assets/README.md.
-     */
-    circularise: false,   // fit the outline's ellipse, scale it back to a circle
-    symmetry: 0,          // n-fold symmetry by averaging folds along arc length
-    unproject: 0,         // homography putting the n tips on one circle
-  },
-
-  /** Fallback: flat acrylic ribbon swept along the parametric spine. */
-  ribbon: {
-    width: 0.15,      // in-plane stroke width (emblem-local units, outer r = 1)
-    thickness: 0.058, // out-of-plane depth — a flat plate, ~3:1 to the width
-    bevel: 6.5,       // superellipse exponent: 2 = round, ∞ = square edge
-    segments: 300,
-    radial: 26,
-  },
-
-  /**
-   * The hook, as named parameters rather than magic control points.
-   * Outer radius of the whole emblem is 1. Angles in degrees.
-   *
-   *        apex ___
-   *            /   \      ← arch: the 180° bend that forms one petal
-   *      long |     | short
-   *       leg |     | leg
-   *           ·     ·     ← rounded tips
-   */
-  hook: {
-    innerRadius: 0.26,  // where the long leg's tip stops — sets the centre hole
-    archRadius:  0.72,  // radius at which the bend starts and ends
-    apexRadius:  0.93,  // bulge ≈ half the leg separation ⇒ a semicircular petal
-    lean:        16,    // degrees of tangential sweep per unit of radius
-    leanPower:   1.3,   // >1 back-loads the swirl, so tips leave the hole radially
-    spread:      33,    // angular width of the bend ⇒ petal width and slot
-    shortEnd:    0.52,  // where the short leg's tip stops
-    shortCurl:   1.2,   // short leg's lean, as a multiple of the long leg's
-    shortPower:  0.95,  // <1 turns it sharply out of the bend, then runs straight
+    prefer: 'mark',     // 'mark' | 'svg'
+    minAreaRatio: 0.15, // drop a photo trace's shading paths
+    curveSegments: 12,
   },
 };
 
 export const GLASS = {
-  color: 0xffffff,
-  transmission: 1.0,
-  roughness: 0.16,   // ↑ toward 0.35 for a frosted/acrylic read, ↓ for optical glass
-  thickness: 0.42,
-  ior: 1.47,
+  /**
+   * Not a transmission material. A transmissive mesh needs a full extra scene
+   * render per frame, and on a white page it mostly refracts white anyway —
+   * so this leans on envMap reflection, a clearcoat, and a low opacity, which
+   * is what actually reads as thick acrylic here.
+   */
+  color: 0xeef2f7,
+  roughness: 0.07,
+  thickness: 0.6,
+  ior: 1.5,
   clearcoat: 1.0,
-  clearcoatRoughness: 0.06,
-  iridescence: 0.35,
-  iridescenceIOR: 1.32,
-  attenuationColor: 0xdfe7f2,
-  attenuationDistance: 1.6,
+  clearcoatRoughness: 0.03,
+  reflectivity: 0.7,
   envMapIntensity: 1.15,
-  specularIntensity: 1.0,
+  attenuationColor: 0xe8eef7,
+  attenuationDistance: 3.0,
+  opacity: 0.44,
+
+  /** Fresnel shell: the soft grey edge lines real glass shows at grazing angles. */
+  edgeColor: 0x828d9d,
 };
 
 /** Derived helpers ------------------------------------------------------ */

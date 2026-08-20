@@ -53,13 +53,14 @@ class Experience {
     });
     this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    /* No tone mapping: the page is a white studio and the glass is a
+       low-opacity reflector, so any filmic curve just greys the whites. */
+    this.renderer.toneMapping = THREE.NoToneMapping;
   }
 
   #initScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xffffff);
+    this.scene.background = new THREE.Color(0xf9f9fa);
 
     this.camera = new THREE.PerspectiveCamera(
       CAMERA.fov, window.innerWidth / window.innerHeight, CAMERA.near, CAMERA.far
@@ -100,17 +101,6 @@ class Experience {
       <div class="debug__row"><span>particles</span><b>${this.particles.count.toLocaleString()}</b></div>
       <div class="debug__row"><span>loop</span><b>${LOOP}s</b></div>
       <div class="debug__row"><span>emblem</span><b>${this.emblem.source}${this.emblem.mode ? ` · ${this.emblem.mode}` : ''}</b></div>
-      <div class="debug__row"><span>aspect</span><b>${
-        this.emblem.mesh.geometry.userData.aspect?.toFixed(4) ?? 'n/a'
-      }</b></div>
-      <div class="debug__row"><span>tip spread</span><b>${
-        this.emblem.mesh.geometry.userData.spread != null
-          ? `${(this.emblem.mesh.geometry.userData.spread * 100).toFixed(2)}%`
-          : 'n/a'
-      }</b></div>
-      <div class="debug__row"><span>tip angle</span><b>${
-        this.emblem.mesh.geometry.userData.angleRms?.toFixed(2) ?? 'n/a'
-      }°</b></div>
       <div class="debug__row"><span>emblem tris</span><b>${(
         this.emblem.mesh.geometry.index
           ? this.emblem.mesh.geometry.index.count / 3
@@ -211,7 +201,7 @@ class Experience {
     // Feed the shader wrapped time: every wave term is periodic over LOOP, so
     // this is identical output while keeping float precision high for hours.
     this.particles.update(p * LOOP, state, this.emblem.mesh.matrixWorld);
-    this.shadow.material.opacity = state.shadow * 0.17;
+    this.shadow.material.opacity = state.shadow;
 
     // Pointer parallax, critically damped.
     if (!this.reduced) {

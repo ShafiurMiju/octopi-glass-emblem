@@ -1,45 +1,35 @@
 # assets
 
-`logo.svg` is the emblem's source — the geometry and the particle field are
-both built from it. Replace this file and reload; nothing else needs changing.
+`logo.svg` is **no longer the emblem's source.** The mark now ships as contours
+in [`js/mark.js`](../js/mark.js) — 8-fold symmetric by construction, normalised
+to an outer radius of 1, and verified: symmetry residual 0.0008, centroid
+(0, 0), covariance aspect 1.0000, petal tips exactly on the unit circle.
 
-## Dropping in the real artwork
+This file is kept as the record of where the mark came from: an auto-trace of a
+photograph of the physical piece, 384 paths in 313 greys. It carries a real
+projective distortion — one side of the mark 24% larger than the other, tips
+42°–53° apart instead of 45° — because the camera was off-axis. Six corrections
+were implemented and measured against it (uniform scale to isotropic second
+moment, radial warp onto the tip circle, n-fold symmetry averaging along arc
+length, and an iterated homography fit to the tips). None converged. The
+geometry was not in the file to recover.
 
-Export the mark on its own (no wordmark, no padding) and save it here as
-`logo.svg`. The loader counts paths to tell hand-drawn artwork from an
-auto-trace, and applies the trace clean-up only to the latter — so a real
-vector file is used exactly as authored. Press `D` in the page to confirm:
-the debug panel shows `svg · vector` and the outline's measured aspect.
+## Using real vector artwork instead
+
+Export the mark on its own — no wordmark, no padding — save it here as
+`logo.svg`, and set `EMBLEM.svg.prefer` to `'svg'` in `js/config.js`. It is
+auto-centred and scaled to a radius of 1, so viewBox, units and position do not
+matter.
 
 Two requirements:
 
-- **Filled paths, not strokes.** Outline strokes before exporting
-  (Illustrator: Object ▸ Path ▸ Outline Stroke · Figma: Outline Stroke).
-  A stroked path encloses no area, so there is nothing to extrude — the
-  console will say so and fall back to the parametric hook.
+- **Filled paths, not strokes.** Outline any strokes before exporting
+  (Illustrator: Object ▸ Path ▸ Outline Stroke · Figma: Outline Stroke). A
+  stroked path encloses no area, so there is nothing to extrude — the console
+  says so and the built-in contours are used instead.
 - **Holes need `fill-rule="evenodd"`**, which is what every editor emits by
   default for counters and cut-outs.
 
-Artwork is auto-centred and scaled to a radius of 1, so the viewBox, units and
-position do not matter. Depth and edge bevel come from `EMBLEM.svg` in
-`js/config.js`.
-
-## What the current file is, and why it is corrected
-
-This one was auto-traced from a photograph of the physical piece — 384 paths in
-313 shades of grey. Perspective and lens distortion are baked into it, so the
-mark measures **11% taller than wide**. `EMBLEM.svg` compensates:
-
-| Setting | Does |
-| --- | --- |
-| `mode: 'auto'` | trace vs vector, by path count (`tracePathCount`) |
-| `minAreaRatio` | drops the trace's shading paths, keeping the real silhouette |
-| `circularise` | fits the outline's ellipse and scales it back to a circle |
-| `symmetry` | exact n-fold symmetry — **off**, it cuts corners on this trace |
-| `simplify` / `smooth` | decimate and even out a jagged outline — off |
-
-None of this recovers geometry the photograph never captured. Real vector
-artwork beats it at every zoom level, and switches all of it off automatically.
-
-Delete this file and the emblem falls back to the parametric hook in
-`EMBLEM.hook` — a close approximation, but not the real mark.
+`EMBLEM.svg.minAreaRatio` drops paths below that share of the largest one's
+area, which is what removes a trace's shading confetti. Clean artwork is
+unaffected — its parts are all large. Set it to 0 to keep every path.

@@ -5,122 +5,88 @@ import { makeRandom } from './utils.js';
 const vertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uMorph;
+  uniform float uFade;
   uniform float uSize;
   uniform float uPixelRatio;
-  uniform float uFade;
-  uniform float uStagger;
-  uniform float uReverse;
-  uniform float uSpins;
-  uniform float uThroat;
-  uniform float uLift;
-  uniform float uAmp;
-  uniform float uBaseY;
-  uniform float uDrift;
-  uniform vec2  uField;   // width, depth
-  uniform vec3  uOmega;   // temporal harmonics
-  uniform vec3  uFreq;    // spatial frequencies
+  uniform vec2  uOmega;       // temporal harmonics (1×, 2× the loop rate)
   uniform mat4  uEmblemMatrix;
 
-  attribute vec2  aGrid;    // 0..1 lattice coordinate
-  attribute vec3  aEmblem;  // target point on the emblem shell
-  attribute float aRand;    // morph stagger
-  attribute float aTwist;   // vortex personality
+  attribute vec3  aEmblem;    // target point inside the mark, mark-local
+  attribute float aRand;
+  attribute float aMember;    // 1 = this dot helps build the mark
 
   varying float vAlpha;
-  varying float vShade;
-
-  const float PI  = 3.141592653589793;
-  const float TAU = 6.283185307179586;
 
   void main() {
-    float halfW = uField.x * 0.5;
-    float halfD = uField.y * 0.5;
+    vec3 g = position;        // lattice site, already in world X/Z
 
-    /* ---- 1. the flowing sine field ------------------------------------
-       Drift wraps by whole grid columns per loop, and nothing here depends
-       on the particle *index* — so the field maps exactly onto itself and
-       the cut back to t = 0 is invisible.                                */
-    float x = aGrid.x * uField.x - halfW + uTime * uDrift;
-    x = mod(x + halfW, uField.x) - halfW;
-    float z = aGrid.y * uField.y - halfD;
+    /* ---- 1. the flowing field -----------------------------------------
+       Three summed bands whose temporal terms are whole multiples of the
+       loop rate, so the surface is exactly periodic over the cycle. Nothing
+       depends on the particle index, so the cut back to t = 0 is invisible. */
+    float y = 0.62 * sin(g.x * 0.34 + uTime * uOmega.x) * cos(g.z * 0.30 - uTime * uOmega.x)
+            + 0.30 * sin(g.x * 0.72 - uTime * uOmega.y + g.z * 0.34)
+            + 0.16 * sin(g.z * 0.85 + uTime * uOmega.x);
 
-    float h = sin(x * uFreq.x + uTime * uOmega.x) * 0.60
-            + sin(z * uFreq.y - uTime * uOmega.y) * 0.34
-            + sin((x + z) * uFreq.z + uTime * uOmega.z) * 0.26;
+    vec3 wave = vec3(g.x, y + ${WAVE.baseY.toFixed(3)}, g.z);
 
-    vec3 wavePos = vec3(x, uBaseY + h * uAmp, z);
+    /* Halftone shading: crests read dark, troughs fade out, and the field
+       falls away at the horizon and the two side edges. */
+    float shade = smoothstep(-0.85, 0.75, y);
+    float far   = smoothstep(-16.0, -9.0, g.z) * (1.0 - smoothstep(0.4, 3.6, g.z));
+    float side  = 1.0 - smoothstep(7.0, 12.5, abs(g.x));
+    float waveAlpha = (0.14 + 0.86 * shade * shade) * far * side * (0.55 + 0.45 * aRand);
 
-    float edge = (1.0 - smoothstep(halfW * 0.56, halfW * 0.99, abs(x)))
-               * (1.0 - smoothstep(halfD * 0.52, halfD * 0.99, abs(z)));
+    /* ---- 2. gather ----------------------------------------------------
+       Dots nearest the eye of the vortex go first; the rest trail in. */
+    float reach = clamp(length(vec2(g.x, g.z + 6.0)) / 15.0, 0.0, 1.0);
+    float delay = ${PARTICLES.delayRadius.toFixed(2)} * reach + ${PARTICLES.delayRandom.toFixed(2)} * aRand;
+    float m = clamp((uMorph - delay) / max(1.0 - delay, 0.001), 0.0, 1.0) * aMember;
+    m = m * m * (3.0 - 2.0 * m);
 
-    /* ---- 2. the emblem shell ------------------------------------------ */
-    vec3 emblemPos = (uEmblemMatrix * vec4(aEmblem, 1.0)).xyz;
+    /* Each dot spirals into its slot rather than flying straight at it: it
+       starts wide and rotated, and unwinds as it arrives. Both terms vanish
+       at m = 1, so it lands exactly on target. */
+    float swirl = (1.0 - m) * ${PARTICLES.swirl.toFixed(2)} * (0.35 + 0.9 * aRand);
+    float cs = cos(swirl);
+    float sn = sin(swirl);
+    vec3 spun = vec3(aEmblem.x * cs - aEmblem.y * sn,
+                     aEmblem.x * sn + aEmblem.y * cs,
+                     aEmblem.z) * (1.0 + ${PARTICLES.bloom.toFixed(2)} * (1.0 - m));
 
-    /* ---- 3. cylindrical morph = free vortex ---------------------------
-       Interpolating polar coordinates (not XYZ) is what turns a straight
-       A▸B tween into a spiral. Radius funnels down to a throat at mid-path
-       and blooms back out onto the emblem; the winding is proportional to
-       the start radius, so the outer dots trail into real spiral arms.   */
-    vec2 pw = wavePos.xz;
-    vec2 pe = emblemPos.xz;
-    float rw = length(pw);
-    float re = length(pe);
-    float aw = atan(pw.y, pw.x);
-    float ae = atan(pe.y, pe.x);
-    float rNorm = clamp(rw / halfW, 0.0, 1.0);
+    // The mark's own matrix carries the tilt, the wheel spin and the scale.
+    vec3 target = (uEmblemMatrix * vec4(spun, 1.0)).xyz;
 
-    // Outer dots move first, with a pinch of per-dot randomness on top —
-    // and the order mirrors on the way back out (see timeline.reverse).
-    float delay = uStagger * clamp(0.78 * (1.0 - rNorm) + 0.22 * aRand, 0.0, 1.0);
-    delay = mix(delay, uStagger - delay, uReverse);
-    float t = clamp(uMorph * (1.0 + uStagger) - delay, 0.0, 1.0);
-    float k = t * t * (3.0 - 2.0 * t);
+    vec3 pos = mix(wave, target, m);
 
-    // Shortest-arc base rotation…
-    float da = mod(ae - aw + PI, TAU) - PI;
+    // A little breathing while in transit, nothing at either end.
+    float puff = 1.0 - abs(m * 2.0 - 1.0);
+    pos += puff * 0.10 * vec3(sin(aRand * 54.1 + uTime * 1.4),
+                              cos(aRand * 31.7 + uTime * 1.1),
+                              sin(aRand * 17.3 + uTime));
 
-    /* …plus a *transient* swirl. sin(PI·k) is zero at both ends, so however
-       many turns a dot takes on the way it still lands exactly on its wave
-       node (k=0) and exactly on its emblem node (k=1) — no drift, no seam. */
-    float phase = sin(PI * k);
-    float swirl = phase * TAU * uSpins * (0.30 + rNorm * 0.95 + (aTwist - 0.5) * 0.14);
-
-    float radius = k < 0.5
-      ? mix(rw, uThroat, smoothstep(0.0, 1.0, k * 2.0))
-      : mix(uThroat, re, smoothstep(0.0, 1.0, k * 2.0 - 1.0));
-    float angle = aw + da * k + swirl;
-    float y = mix(wavePos.y, emblemPos.y, k)
-            + phase * (rNorm * uLift - 0.10)
-            + phase * (aTwist - 0.5) * 0.32;
-
-    vec3 pos = vec3(cos(angle) * radius, y, sin(angle) * radius);
+    vAlpha = mix(waveAlpha * (1.0 - 0.80 * uMorph),
+                 (0.55 + 0.45 * aRand) * (1.0 - 0.30 * puff), m) * uFade;
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
-
-    float lift = h * 0.5 + 0.5;
-    gl_PointSize = uSize * uPixelRatio * (10.0 / max(0.001, -mv.z))
-                 * (0.82 + 0.34 * lift) * mix(1.0, 0.78, k);
-
-    vShade = mix(0.82 + 0.26 * lift, 1.0, k * 0.6);
-    vAlpha = mix(edge, 1.0, k) * uFade;
+    gl_PointSize = uSize * uPixelRatio * (0.75 + 0.5 * aRand)
+                 * (1.0 - 0.22 * m) * (7.0 / max(0.001, -mv.z));
   }
 `;
 
 const fragmentShader = /* glsl */ `
-  uniform vec3  uColor;
-  uniform float uOpacity;
-
+  uniform vec3 uColor;
   varying float vAlpha;
-  varying float vShade;
 
   void main() {
     vec2 d = gl_PointCoord - 0.5;
-    float dist = dot(d, d);
-    if (dist > 0.25) discard;
+    float r = dot(d, d);
+    if (r > 0.25) discard;
 
-    float a = smoothstep(0.25, 0.015, dist);
-    gl_FragColor = vec4(uColor * vShade, a * vAlpha * uOpacity);
+    float a = smoothstep(0.25, 0.06, r) * vAlpha;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(uColor, a);
 
     #include <colorspace_fragment>
   }
@@ -128,50 +94,48 @@ const fragmentShader = /* glsl */ `
 
 export class ParticleField {
   /**
-   * @param {Emblem} emblem  provides the shell target points
-   * @param {number} count   particle budget
+   * @param {Emblem} emblem     supplies target points inside the mark
+   * @param {number} requested  particle budget
    */
   constructor(emblem, requested) {
     const rng = makeRandom(0x5eed17);
 
-    // Snap the budget to a complete lattice: a partial last row would break
-    // the drift's exact self-mapping (and therefore the seam).
     const cols = WAVE.cols;
     const rows = Math.max(8, Math.round(requested / cols));
     const count = cols * rows;
     this.count = count;
-    this.rows = rows;
 
-    const grid = new Float32Array(count * 2);
-    const shell = new Float32Array(count * 3);
+    const sites = new Float32Array(count * 3);
+    const marks = new Float32Array(count * 3);
     const rand = new Float32Array(count);
-    const twist = new Float32Array(count);
+    const member = new Float32Array(count);
 
     const p = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
-      // Lattice coordinate — jittered by a *stable* half-cell so the grid
-      // never looks mechanical, while staying a pure function of position.
       const col = i % cols;
       const row = (i - col) / cols;
-      grid[i * 2]     = col / cols;
-      grid[i * 2 + 1] = (row + (col % 2) * 0.5) / rows;
+
+      // Odd rows offset half a cell, so the lattice never reads as stripes.
+      sites[i * 3]     = ((col + (row % 2) * 0.5) / (cols - 1) - 0.5) * WAVE.width;
+      sites[i * 3 + 1] = 0;
+      sites[i * 3 + 2] = WAVE.from + (row / (rows - 1)) * (WAVE.to - WAVE.from);
 
       emblem.sampleSurface(rng, p);
-      shell[i * 3] = p.x; shell[i * 3 + 1] = p.y; shell[i * 3 + 2] = p.z;
+      marks[i * 3] = p.x; marks[i * 3 + 1] = p.y; marks[i * 3 + 2] = p.z;
 
       rand[i] = rng();
-      twist[i] = rng();
+      // Only part of the field builds the mark; the rest keeps the wave alive.
+      member[i] = rng() < PARTICLES.membership ? 1 : 0;
     }
 
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    geometry.setAttribute('aGrid', new THREE.BufferAttribute(grid, 2));
-    geometry.setAttribute('aEmblem', new THREE.BufferAttribute(shell, 3));
+    geometry.setAttribute('position', new THREE.BufferAttribute(sites, 3));
+    geometry.setAttribute('aEmblem', new THREE.BufferAttribute(marks, 3));
     geometry.setAttribute('aRand', new THREE.BufferAttribute(rand, 1));
-    geometry.setAttribute('aTwist', new THREE.BufferAttribute(twist, 1));
+    geometry.setAttribute('aMember', new THREE.BufferAttribute(member, 1));
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
 
-    const w = TAU / LOOP; // one harmonic
+    const w = TAU / LOOP;
     this.material = new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
@@ -185,35 +149,25 @@ export class ParticleField {
         uFade:   { value: 1 },
         uSize:   { value: PARTICLES.size },
         uPixelRatio: { value: 1 },
-        uStagger: { value: PARTICLES.stagger },
-        uReverse: { value: 0 },
-        uSpins:   { value: PARTICLES.spins },
-        uThroat:  { value: PARTICLES.throat },
-        uLift:    { value: PARTICLES.lift },
-        uAmp:    { value: WAVE.amplitude },
-        uBaseY:  { value: WAVE.baseY },
-        uDrift:  { value: 0 },
-        uField:  { value: new THREE.Vector2(40, WAVE.depth) },
-        uOmega:  { value: new THREE.Vector3(...WAVE.harmonics.map((n) => n * w)) },
-        uFreq:   { value: new THREE.Vector3(...WAVE.freq) },
+        uOmega:  { value: new THREE.Vector2(w, w * 2) },
         uColor:  { value: new THREE.Color(PARTICLES.color) },
-        uOpacity: { value: PARTICLES.opacity },
         uEmblemMatrix: { value: new THREE.Matrix4() },
       },
     });
 
     this.points = new THREE.Points(geometry, this.material);
     this.points.frustumCulled = false;
-    this.points.renderOrder = 1;
   }
 
-  /** Field width follows the viewport so dots always reach both edges. */
-  resize(visibleWidth, pixelRatio) {
-    const width = visibleWidth * WAVE.widthPadding;
-    this.material.uniforms.uField.value.x = width;
-    this.material.uniforms.uPixelRatio.value = pixelRatio;
-    // Whole columns per loop ⇒ the lattice lands back on itself.
-    this.material.uniforms.uDrift.value = (width / WAVE.cols) * WAVE.driftColumns / LOOP;
+  /**
+   * The lattice is a fixed 26 world units wide, which already overflows the
+   * frustum at the far end of the field, so only the dot size needs to track
+   * the display.
+   */
+  resize(_visibleWidth, pixelRatio) {
+    const u = this.material.uniforms;
+    u.uPixelRatio.value = pixelRatio;
+    u.uSize.value = window.innerWidth < 760 ? PARTICLES.sizeMobile : PARTICLES.size;
   }
 
   update(time, state, emblemMatrix) {
@@ -221,7 +175,6 @@ export class ParticleField {
     u.uTime.value = time;
     u.uMorph.value = state.morph;
     u.uFade.value = state.particleFade;
-    u.uReverse.value = state.reverse;
     u.uEmblemMatrix.value.copy(emblemMatrix);
   }
 

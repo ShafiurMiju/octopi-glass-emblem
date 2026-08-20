@@ -5,9 +5,8 @@ A seamless looping WebGL piece on a clean white background:
 1. **Dotted wave grid** — a drifting sine-wave particle field in soft light grey.
 2. **Particle transition** — the dots funnel into a central vortex/spiral.
 3. **3D glass emblem** — the logo as a bevelled acrylic plate, shaded with a
-   physical transmission material and spinning in its own plane like a wheel on
-   a fixed hub. Built from real artwork at `assets/logo.svg` when present;
-   otherwise from the parametric hook below.
+   physical material and spinning in its own plane like a wheel on a fixed hub.
+   Built from the contours in `js/mark.js`.
 4. **Dissolve** — the emblem breaks back into the flowing dots, and the cycle
    cuts back to frame one with no visible seam.
 
@@ -34,7 +33,6 @@ it instead, drop the build into `vendor/` and repoint the two import-map entries
 | pointer | damped camera parallax |
 | `?t=9.4` | jump to a moment in the cycle (seconds) |
 | `?still=1` | freeze there — handy for grabbing stills |
-| `?lite=1` | skip the transmission pass on low-power GPUs |
 | `?debug=1` | open the debug panel on load |
 
 ## Files
@@ -48,7 +46,7 @@ js/timeline.js      the cycle as a pure function of progress p ∈ [0,1)
 js/environment.js   procedural studio IBL, lights, contact shadow
 js/emblem.js        SVG import, parametric fallback, glass material, sampler
 assets/logo.svg     ← drop the real logo here (see assets/README.md)
-dev/shape-preview.html  2D silhouette sweep for tuning the fallback
+dev/mark-preview.html   2D check of the mark contours — no WebGL, instant
 js/particles.js     the GPU particle system (wave, vortex and morph shaders)
 js/main.js          renderer, resize, input, render loop
 ```
@@ -79,58 +77,36 @@ starting value at `p = 1`:
 
 ### Spin
 
-`EMBLEM.spinAxis` picks how the emblem turns:
+The mark turns like a wheel: in its own plane, about Z, always facing the
+camera, hub fixed. `EMBLEM.spinTurns` is revolutions across the spin window and
+**need not be a whole number** — 1.15 here. That is safe because the window
+(`TIMELINE.spin`, 3.30 s → 12.63 s) sits entirely inside the stretch where the
+mark is on screen: the angle resets while nothing is visible to show a jump.
+A quintic ease carries it, so the wheel picks up, holds the clip's rate, and
+sets down again.
 
-| Value | Motion |
-| --- | --- |
-| `'z'` (current) | spins in its own plane, like a wheel on a fixed hub — always faces the camera |
-| `'y'` | turns about the vertical axis, passing through edge-on each half turn |
+`EMBLEM.tilt` leans the whole assembly back slightly so the slab reads as
+solid rather than flat.
 
-`turnsPerLoop` is revolutions per cycle — keep it a whole number or the loop
-seams, and make it negative to reverse direction. `tilt` leans the whole
-assembly back so the plate catches light and shows its thickness; set it to `0`
-for a dead-on wheel.
+The mark ships as **contours**, in [js/mark.js](js/mark.js): an outer
+silhouette of 480 points and one connected inner void of 760. They were traced
+from the artwork, then 8-fold symmetrised — rotate and majority-vote, which
+also repairs the cropped edge — and normalised so the outer radius is exactly 1.
 
-On `'y'`, `faceAt` parks "face-on" in the middle of the visible window so the
-emblem sweeps ±60° instead of vanishing edge-on mid-reveal. It is ignored on
-`'z'`, which needs no such offset.
+Measured on the data: the outer contour is **8-fold symmetric to 0.0008**, its
+centroid is (0, 0), its covariance **aspect is 1.0000**, and its petal tips sit
+exactly on the unit circle. It is a true circle by construction, not by
+correction.
 
-### Real artwork (what is in use)
+That supersedes `assets/logo.svg`, which was an auto-trace of a *photograph* of
+the physical piece — projectively distorted, one side 24% larger than the other,
+tips 42°–53° apart instead of 45°. Six corrections were implemented and measured
+against it and none converged; the geometry simply was not in the file. Real
+vector artwork can still override the contours: drop it in and set
+`EMBLEM.svg.prefer` to `'svg'`.
 
-The logo lives at **`assets/logo.svg`** and the emblem is built from it — parsed
-with `SVGLoader`, extruded with a bevel (which is what a laser-cut acrylic piece
-is), auto-centred and scaled to a radius of 1. The particle field samples that
-same geometry, so the dots form the real mark too. Press `D` (or load `?debug=1`)
-to confirm which source is live.
-
-The current file was auto-traced from a photo, so one bit of cleanup is needed
-— `EMBLEM.svg.minAreaRatio`. A trace turns every shading gradient into its own
-path (this file has 384 paths in 313 greys); extruded, they become coplanar
-z-fighting confetti. Keeping only paths above 15% of the largest one's area
-leaves the single true silhouette. Clean vector logos are unaffected — their
-parts are all large. Set it to `0` to keep everything.
-
-**The trace is projectively distorted and the corrections are off.** Measured
-on the outline: one side of the mark is **24% larger** than the opposite side
-(tip radii 1.089 1.099 1.041 0.922 0.857 0.908 1.013 1.070, normalised to their
-mean) and the tips sit **42°–53°** apart instead of a constant 45°. That is the
-signature of photographing a flat object off-axis, and it is what reads as "not
-a circle".
-
-Six corrections were tried and measured — a uniform scale to isotropic second
-moment, a radial warp onto the tip circle, n-fold symmetry by averaging folds
-along arc length, and an iterated homography fit to the tips. Every one is
-sound in principle and works on cleaner input; on this file each left the mark
-further from the logo than the plain trace. They ship **disabled** (see
-`EMBLEM.svg`), and the debug panel reports the live figures so the state is
-never in doubt.
-
-Real vector artwork removes the problem rather than compensating for it, and
-`mode: 'auto'` switches all of this off by itself when it sees one.
-
-`thickness` and `bevelRatio` set the plate depth and edge radius, and
-`bevelOffset: -bevelSize` in [emblem.js](js/emblem.js) is what keeps the
-silhouette honest: `ExtrudeGeometry`'s bevel grows *outward* from the outline
+`EMBLEM.depth` and `EMBLEM.bevel` set the slab thickness and edge, and
+`bevel.offset` being **negative** is what keeps the silhouette honest: `ExtrudeGeometry`'s bevel grows *outward* from the outline
 by default, fattening every arm by `bevelSize` on each side and narrowing every
 gap by the same amount. The negative offset puts the widest point of the bevel
 back on the artwork's own edge.
@@ -145,57 +121,19 @@ strokes (outline strokes before exporting — a stroked path has no fill area to
 extrude), and `fill-rule="evenodd"` for holes. See
 [assets/README.md](assets/README.md).
 
-### Checking fidelity
+### Checking the mark
 
-`dev/shape-preview.html` renders the silhouette in 2D canvas — no WebGL, so it
-is instant — and overlays the **source outline in red** on the processed fill,
-printing the max and average deviation as a share of the emblem radius:
-
-```
-/dev/shape-preview.html?svg=1&px=330&v=[[0,0,12,1]]        # current settings
-/dev/shape-preview.html?svg=1&v=[[0,0,12,0],[0,0,12,1]]    # raw vs circularised
-/dev/shape-preview.html?svg=1&zoom=4&focus=0.5,0.4         # zoom into one region
-```
-
-Each entry of `v` is `[simplify, smooth, curveSegments, circularise]`. It
-reports the fitted **aspect** (1.0000 = a true circle) and the deviation from
-the source. Note those pull in opposite directions: circularising is a
-deliberate correction, so it *should* read a few percent off the trace — here
-max 5.68%, avg 2.99%.
-
-The preview and the real geometry both call `shapesFromSVG(text, ratio, true)`,
-so the tool measures exactly the outline that gets extruded.
-
-### Fallback: the parametric hook
-
-Without artwork, `EMBLEM.hook` builds an approximation of the mark — eight
-hooks, each a long leg out from the central hole, a 180° bend forming a petal,
-and a short leg curling back:
-
-| Parameter | Effect |
-| --- | --- |
-| `innerRadius` | where the long leg stops — sets the size of the central hole |
-| `archRadius` / `apexRadius` | where the bend sits and how far it bulges |
-| `spread` | angular width of the bend ⇒ petal width and slot |
-| `lean` | degrees of tangential sweep per unit radius ⇒ how much it swirls |
-| `leanPower` | `> 1` back-loads that swirl, so tips leave the hole radially |
-| `shortEnd` / `shortCurl` / `shortPower` | length and hook of the short leg |
-| `ribbon.*` | stroke width, plate thickness, and edge bevel |
-
-Note the crowding constraint: at the bend radius, two leg widths plus the slot
-plus the gap to the next hook must fit inside 45°. Push `spread` or `width` too
-far and the short leg collides with the neighbouring long leg around r ≈ 0.6.
-
-`dev/shape-preview.html` draws the silhouette in 2D canvas — no WebGL, so it
-renders instantly and you can compare many variants at once:
+`dev/mark-preview.html` draws the contours in 2D canvas — no WebGL, so it is
+instant — as a filled mark, as outlines against the unit circle, and with the
+eight sector boundaries drawn over it:
 
 ```
-/dev/shape-preview.html?px=460                      # current config, large
-/dev/shape-preview.html?v=[{"lean":18},{"spread":40}] # sweep param patches
+/dev/mark-preview.html?px=340
 ```
 
-Each entry in `v` is a patch over `EMBLEM.hook` (plus an optional `width`).
-Copy the winner's numbers into `EMBLEM.hook`.
+The numbers behind it (symmetry residual, centroid, aspect) are recomputed by
+the checks in the commit message for `js/mark.js`; the data is static, so they
+only need rerunning if the contours change.
 
 ## Performance notes
 
@@ -206,12 +144,23 @@ Copy the winner's numbers into `EMBLEM.hook`.
 - Particle targets come from a seeded area-weighted sampler over the emblem
   geometry, so the field is identical on every reload and works with any shape
   — parametric or imported.
-- The eight arms are merged into a single geometry so the transmission pass
+- The glass is **not** a transmission material. Transmission costs a whole
+  extra scene render per frame, and against a white page it mostly refracts
+  white anyway — so the slab leans on an environment map, a clearcoat and a low
+  opacity, plus a thin fresnel shell for the grey edge line real glass shows.
+- Emblem targets for the dots are drawn by **scanline area sampling**: each row
+  of the mark is intersected with every edge once, crossings are paired into
+  spans, and a cumulative-length table makes each sample a binary search.
+  Rejection sampling 33,000 dots against 1,240 edges would mean ~90M
+  point-in-polygon tests before the first frame; this is a few hundred thousand,
+  done once, and it is exactly uniform over area.
   (an extra scene render) runs once, not eight times.
-- Particle budget scales with viewport area and pointer type — 11,000 on a
-  full desktop window, down to ~5,000 on a small one. To thin the field
-  further, halve `PARTICLES.countDesktop` and scale `WAVE.cols` by the square
-  root of the same ratio, which keeps the lattice spacing square; `D` shows the
-  live count. `#autoQuality` steps the device pixel ratio down (never below
+- Particle budget scales with viewport area and pointer type — a 300 × 110
+  lattice, 33,000 on a full desktop window. Most of them are faded by design:
+  the shading only shows dots inside roughly x ±7 and z −9…0.4, so about a
+  quarter read at full strength and the rest carry the halftone gradient. To
+  thin the field, lower `WAVE.cols` and `WAVE.rows` together — dropping the
+  count alone strips rows and turns the dots into stripes. `D` shows the live
+  count. `#autoQuality` steps the device pixel ratio down (never below
   1×) if frame time slips.
 - `prefers-reduced-motion` slows the cycle and disables parallax.
