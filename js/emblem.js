@@ -245,7 +245,14 @@ export function shapesFromSVG(svgText, minAreaRatio = EMBLEM.svg.minAreaRatio, p
       shapes = shapes.map((shape) => refineShape(shape, size));
     }
 
+    /* Symmetry subsumes circularising: averaging the rotations of an ellipse
+       yields a circle, and it also removes the per-arm variation that a global
+       affine correction cannot reach. */
     if (circularise) shapes = circulariseShapes(shapes, curveSegments);
+
+    /* Run after circularising: with the global stretch already gone, the
+       arc-length counterparts line up better and the averaging blurs less. */
+    if (EMBLEM.svg.symmetry > 1) shapes = symmetriseShapes(shapes, EMBLEM.svg.symmetry);
   }
 
   return shapes;
@@ -333,12 +340,141 @@ function geometryFromSVG(svgText) {
 
   /* SVG's Y axis points down. Rotating 180° about X flips it *without*
      mirroring, so face winding — and therefore the normals — stay correct. */
+  /* Stash what the outline actually measures, so the debug panel can show
+     whether the corrections above are live rather than merely configured. */
+  geometry.userData.aspect = shapeMetrics(shapes, curveSegments).aspect;
+
   geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI));
   geometry.translate(-centre.x, centre.y, depth / 2);
   geometry.scale(scale, scale, scale);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/** Resample a closed loop at `count` points of equal arc length. */
+function resampleLoop(points, count) {
+  const n = points.length;
+  const cumulative = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    cumulative[i + 1] = cumulative[i] + points[i].distanceTo(points[(i + 1) % n]);
+  }
+  const total = cumulative[n];
+
+  const out = [];
+  let edge = 0;
+  for (let i = 0; i < count; i++) {
+    const target = (i / count) * total;
+    while (edge < n - 1 && cumulative[edge + 1] < target) edge++;
+    const span = cumulative[edge + 1] - cumulative[edge];
+    const t = span > 1e-12 ? (target - cumulative[edge]) / span : 0;
+    out.push(points[edge].clone().lerp(points[(edge + 1) % n], t));
+  }
+  return out;
+}
+
+/**
+ * Force exact n-fold rotational symmetry on a closed loop.
+ *
+ * Under a rotation of 360°/n the outline should map onto itself, which in an
+ * arc-length parametrisation is a shift of 1/n of the perimeter. So each point
+ * has n estimates — itself and the n-1 rotated-back copies of its counterparts
+ * — and averaging them yields a contour that is symmetric by construction.
+ *
+ * Unlike sampling a radius per angle, this needs no assumption that the
+ * outline is star-shaped about the centre, which this one is not: the hooks
+ * curl back, so a ray from the middle crosses some contours several times.
+ */
+function symmetriseLoop(points, centre, folds, count) {
+  const loop = resampleLoop(points, count);
+  const shift = count / folds;
+
+  const rotateBack = (q, k, sign) => {
+    const a = (-sign * k * TAU) / folds;
+    const dx = q.x - centre.x;
+    const dy = q.y - centre.y;
+    return new THREE.Vector2(
+      centre.x + dx * Math.cos(a) - dy * Math.sin(a),
+      centre.y + dx * Math.sin(a) + dy * Math.cos(a)
+    );
+  };
+
+  /** Total mismatch when fold k is read at `offset` around the loop. */
+  const cost = (k, offset, sign) => {
+    let error = 0;
+    for (let i = 0; i < count; i += 8) {
+      const q = rotateBack(loop[(((i + offset) % count) + count) % count], k, sign);
+      error += loop[i].distanceTo(q);
+    }
+    return error;
+  };
+
+  // Which way round the loop runs depends on its winding.
+  const sign = cost(1, shift, 1) <= cost(1, shift, -1) ? 1 : -1;
+
+  /* Distortion means arc length is not preserved, so the counterpart of point
+     i is near — but not exactly at — i + k/n of the perimeter. Searching for
+     the true offset is what stops the averaging from cutting corners and
+     thinning the arms. */
+  const window = Math.round(shift / 3);
+  const offsets = [0];
+  for (let k = 1; k < folds; k++) {
+    let best = k * shift;
+    let bestCost = Infinity;
+    for (let o = k * shift - window; o <= k * shift + window; o++) {
+      const c = cost(k, o, sign);
+      if (c < bestCost) { bestCost = c; best = o; }
+    }
+    offsets.push(best);
+  }
+
+  const out = [];
+  let residual = 0;
+  for (let i = 0; i < count; i++) {
+    let x = 0;
+    let y = 0;
+    for (let k = 0; k < folds; k++) {
+      const idx = (((i + offsets[k]) % count) + count) % count;
+      const q = rotateBack(loop[idx], k, sign);
+      x += q.x;
+      y += q.y;
+    }
+    const mean = new THREE.Vector2(x / folds, y / folds);
+    residual += mean.distanceTo(loop[i]);
+    out.push(mean);
+  }
+
+  return {
+    points: out,
+    residual: residual / count,
+    drift: offsets.map((o, k) => o - k * shift).slice(1),
+  };
+}
+
+/** Rebuild every contour with exact n-fold rotational symmetry. */
+function symmetriseShapes(shapes, folds, count = 2048) {
+  const step = count - (count % folds);
+  const { centre } = shapeMetrics(shapes, EMBLEM.svg.curveSegments);
+
+  let worst = 0;
+  const out = shapes.map((shape) => {
+    const { shape: outer, holes } = shape.extractPoints(EMBLEM.svg.curveSegments);
+
+    const o = symmetriseLoop(outer, centre, folds, step);
+    worst = Math.max(worst, o.residual);
+    console.info(`[emblem] fold alignment drift (outline): ${o.drift.join(', ')} of ${step / folds}`);
+    const fixed = new THREE.Shape(o.points);
+
+    fixed.holes = holes.map((hole) => {
+      const h = symmetriseLoop(hole, centre, folds, step);
+      worst = Math.max(worst, h.residual);
+      return new THREE.Path(h.points);
+    });
+    return fixed;
+  });
+
+  console.info(`[emblem] ${folds}-fold symmetry enforced · mean correction ${worst.toFixed(2)} units`);
+  return out;
 }
 
 /**

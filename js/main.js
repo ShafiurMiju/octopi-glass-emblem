@@ -100,6 +100,9 @@ class Experience {
       <div class="debug__row"><span>particles</span><b>${this.particles.count.toLocaleString()}</b></div>
       <div class="debug__row"><span>loop</span><b>${LOOP}s</b></div>
       <div class="debug__row"><span>emblem</span><b>${this.emblem.source}</b></div>
+      <div class="debug__row"><span>aspect</span><b>${
+        this.emblem.mesh.geometry.userData.aspect?.toFixed(4) ?? 'n/a'
+      }</b></div>
       <div class="debug__row"><span>emblem tris</span><b>${(
         this.emblem.mesh.geometry.index
           ? this.emblem.mesh.geometry.index.count / 3
@@ -115,6 +118,10 @@ class Experience {
     this.ui.phase = panel.querySelector('[data-phase]');
     this.ui.progress = panel.querySelector('[data-progress]');
     this.ui.dpr = panel.querySelector('[data-dpr]');
+
+    // A slow module load can fire the boot watchdog before we get here; clear
+    // its message so it never flashes over a scene that is about to appear.
+    this.ui.loader.querySelector('.boot-error')?.remove();
 
     if (new URLSearchParams(location.search).get('debug') === '1') panel.classList.add('is-open');
   }

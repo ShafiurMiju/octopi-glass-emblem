@@ -116,8 +116,16 @@ and lens distortion, which left the mark measurably elliptical — **aspect
 rotational symmetry has an isotropic second moment, so that anisotropy is
 distortion rather than design: the covariance of the outline is measured, and
 the fitted ellipse is scaled back to a circle (area preserved, outline and
-holes together). It measures **1.0000** afterwards. Turn it off and the mark
-renders as the photograph saw it.
+holes together). It measures **1.0000** afterwards — the debug panel (`D`)
+shows the live figure, so you can see the correction is applied rather than
+merely configured. Turn it off and the mark renders as the photograph saw it.
+
+`symmetry` goes further: rebuild every contour with exact n-fold rotational
+symmetry by matching the folds along arc length and averaging them. It is
+**off**. Photographic distortion does not preserve arc length, so the
+counterparts drift and the averaging cuts corners — arms thin out, notches
+shallow, ~15% deviation from the source. Worth enabling only for artwork clean
+enough that the folds already line up.
 
 `simplify` and `smooth` can decimate and even out a rough outline, but are
 **off**: this trace is already smooth at its own point spacing, so they only

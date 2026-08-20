@@ -70,7 +70,8 @@
       const radius = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
 
       for (const [simplify, smooth, curveSegments, circularise] of variants) {
-        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments, circularise: !!circularise });
+        Object.assign(EMBLEM.svg, { simplify, smooth, curveSegments,
+          circularise: circularise >= 1, symmetry: circularise === 8 ? 8 : 0 });
         const shapes = shapesFromSVG(text, ratio, true);
         const m = shapeMetrics(shapes, curveSegments);
         const pts = shapes.flatMap((s) => s.extractPoints(16).shape);
@@ -91,7 +92,7 @@
         const pct = (v) => ((v / radius) * 100).toFixed(2);
 
         const ctx = figure(
-          `${circularise ? 'circularised' : 'raw trace'} · cs ${curveSegments} · ${pts.length} pts<br>` +
+          `${circularise === 8 ? '8-fold symmetric' : circularise ? 'circularised' : 'raw trace'} · ${pts.length} pts<br>` +
           `<b>aspect ${m.aspect.toFixed(4)}</b> @ ${((m.angle * 180) / Math.PI).toFixed(1)}°<br>` +
           `dev max ${pct(max)}% · avg ${pct(sum / sourcePts.length)}%`
         );

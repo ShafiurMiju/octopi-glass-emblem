@@ -90,6 +90,20 @@ export const EMBLEM = {
        outline away from the logo. Raise only if an outline looks jagged. */
     simplify: 0,        // drop contour points closer than this × the radius
     smooth: 0,          // closed-contour smoothing passes
+
+    /* The artwork was traced from a photo, so perspective leaves the mark
+       elliptical — measured at aspect 1.109, 11% taller than wide. A shape
+       with 8-fold rotational symmetry has an isotropic second moment, so that
+       anisotropy is distortion rather than design: fit the ellipse and scale
+       it back to a circle. Measures 1.000 afterwards. */
+    circularise: true,
+
+    /* Stronger: rebuild every contour with exact n-fold rotational symmetry.
+       Off — on this trace the averaging cuts corners, thinning the arms and
+       shallowing the notches, because photographic distortion breaks the
+       arc-length correspondence the folds are matched by. Kept for artwork
+       clean enough that the folds line up. */
+    symmetry: 0,
   },
 
   /** Fallback: flat acrylic ribbon swept along the parametric spine. */
